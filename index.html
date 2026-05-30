@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>豪士Q弹工坊 - 豪士面包大广赛H5</title>
+    <style>
+        :root { --p: #FF8C00; --s: #FFF9E1; --t: #333; }
+        * { margin:0; padding:0; box-sizing:border-box; font-family: 'Microsoft YaHei', sans-serif; }
+        body { background: #fdf5e6; overflow: hidden; touch-action: none; /* 阻止移动端默认滑动 */ }
+        
+        #game-box { 
+            width: 100vw; height: 100vh; max-width: 500px; margin: 0 auto; 
+            background: linear-gradient(180deg, #FFE4B5 0%, #FFDAB9 100%); 
+            position: relative; overflow: hidden; box-shadow: 0 0 20px rgba(0,0,0,0.1);
+        }
+        
+        canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+
+        /* UI 层 */
+        #ui-layer { position: absolute; top: 30px; width: 100%; text-align: center; z-index: 10; pointer-events: none; }
+        .score-bar { font-size: 26px; font-weight: 900; color: #d32f2f; text-shadow: 2px 2px 0px #fff; }
+        .hint { font-size: 16px; color: #8B4513; margin-top: 8px; font-weight: bold; background: rgba(255,255,255,0.6); display: inline-block; padding: 5px 15px; border-radius: 20px;}
+        
+        /* 进度条 */
+        #progress-container { width: 60%; height: 12px; background: #fff; border-radius: 10px; margin: 15px auto 0; overflow: hidden; border: 2px solid #8B4513; display: none; }
+        #progress-fill { width: 0%; height: 100%; background: #FF8C00; transition: width 0.1s; }
+
+        /* 覆盖层 */
+        .overlay { position: absolute; inset: 0; background: rgba(255,255,255,0.92); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 100; padding: 30px; text-align: center; backdrop-filter: blur(5px); transition: opacity 0.4s; }
+        .hidden { opacity: 0; pointer-events: none; }
+        
+        .title-logo { font-size: 36px; font-weight: 900; color: #d32f2f; margin-bottom: 10px; text-shadow: 3px 3px 0 #FFDAB9; }
+        .desc { font-size: 16px; color: #666; line-height: 1.6; margin-bottom: 30px; }
+        
+        .btn { 
+            padding: 15px 40px; background: linear-gradient(90deg, #FF8C00, #FF6347); 
+            color: #FFF; border: none; border-radius: 50px; font-size: 20px; font-weight: bold; 
+            cursor: pointer; box-shadow: 0 8px 20px rgba(255,140,0,0.4); 
+            animation: pulse 1.5s infinite; transition: transform 0.1s;
+        }
+        .btn:active { transform: scale(0.95); }
+        .btn-black { background: linear-gradient(90deg, #FFB90F, #FF8C00); box-shadow: 0 8px 20px rgba(255,185,15,0.4); animation: none; margin-top: 15px; color: #fff; }
+
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.05); } 100% { transform: scale(1); } }
+        
+        /* 底部口号 */
+        .slogan { position: absolute; bottom: 20px; width: 100%; text-align: center; font-size: 14px; font-weight: bold; color: #d32f2f; opacity: 0.8; z-index: 5; pointer-events: none; }
+    </style>
+</head>
+<body>
+
+<div id="game-box">
+    <div id="ui-layer">
+        <div class="score-bar" id="score-text">豪士透明工厂</div>
+        <div class="hint" id="hint-text">准备好开始了吗？</div>
+        <div id="progress-container"><div id="progress-fill"></div></div>
+    </div>
+    
+    <canvas id="canvas"></canvas>
+    
+    <div class="slogan">🍞 豪士豪士，好吃好吃 🍞</div>
+
+    <!-- 开始界面 -->
+    <div id="start-ui" class="overlay">
+        <div class="title-logo">豪士Q弹工坊</div>
+        <div class="desc">第一步：疯狂滑动，揉出灵魂Q弹面团！<br>第二步：划掉吐司边，只留柔软内芯！<br>体验真材实料的诞生过程！</div>
+        <button class="btn" onclick="startStage(1)">进入透明工厂</button>
+    </div>
+
+    <!-- 结算界面 -->
+    <div id="end-ui" class="overlay hidden">
+        <div class="title-logo" style="font-size: 28px;">🎉 完美烘焙！ 🎉</div>
+        <div class="desc" style="color:#d32f2f; font-weight:bold; font-size:18px;">豪士豪士，好吃好吃！</div>
+        <div class="desc" id="result-text">你成功消灭了所有吐司边！<br>藜麦吐司变得松软又Q弹！<br>获得称号：【豪士首席揉面官】</div>
+        <button class="btn" onclick="location.reload()">再做一次</button>
+        <button class="btn btn-black" onclick="alert('恭喜你！\n你已获得【豪士透明工厂体验官】专属电子荣誉！\n快截图向朋友们炫耀你高超的烘焙手艺吧！')">🏆 领取专属荣誉</button>
+    </div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const scoreText = document.getElementById('score-text');
+const hintText = document.getElementById('hint-text');
+const progContainer = document.getElementById('progress-container');
+const progFill = document.getElementById('progress-fill');
+const startUi = document.getElementById('start-ui');
+const endUi = document.getElementById('end-ui');
+
+let w, h;
+let stage = 0; // 0: 菜单, 1: 揉面, 2: 去边
+let frames = 0;
+
+// 交互状态
+let isDown = false;
+let lastX = 0, lastY = 0;
+let mouseX = 0, mouseY = 0;
+
+// 面团属性 (Stage 1)
+let dough = {
+    progress: 0, 
+    maxProgress: 4000, // 需要滑动的总像素距离
+    scaleX: 1, 
+    scaleY: 1, 
+    baseRadius: 90
+};
+
+// 吐司与边 (Stage 2)
+let toastEdges = [];
+let particles = [];
+
+// 初始化画布大小
+function init() {
+    const box = document.getElementById('game-box');
+    w = box.clientWidth;
+    h = box.clientHeight;
+    canvas.width = w;
+    canvas.height = h;
+}
+window.addEventListener('resize', init);
+init();
+
+// --- 输入事件绑定 (兼容鼠标和触摸) ---
+function getPos(e) {
+    if (e.touches) {
+        return { x: e.touches[0].clientX - canvas.getBoundingClientRect().left, y: e.touches[0].clientY - canvas.getBoundingClientRect().top };
+    }
+    return { x: e.clientX - canvas.getBoundingClientRect().left, y: e.clientY - canvas.getBoundingClientRect().top };
+}
+
+function handleDown(e) {
+    if (stage === 0) return;
+    isDown = true;
+    let pos = getPos(e);
+    lastX = pos.x; lastY = pos.y;
+    mouseX = pos.x; mouseY = pos.y;
+    
+    // 按下时面团微微变形
+    if (stage === 1) { dough.scaleX = 1.1; dough.scaleY = 0.9; }
+}
+
+function handleMove(e) {
+    e.preventDefault(); // 极其重要：防止手机端滑动时屏幕跟着滚
+    if (!isDown) return;
+    let pos = getPos(e);
+    mouseX = pos.x; mouseY = pos.y;
+    
+    let dx = pos.x - lastX;
+    let dy = pos.y - lastY;
+    let dist = Math.sqrt(dx*dx + dy*dy);
+    
+    if (stage === 1) {
+        // 揉面逻辑：累计滑动距离
+        dough.progress += dist;
+        let p = Math.min(100, (dough.progress / dough.maxProgress) * 100);
+        progFill.style.width = p + '%';
+        
+        // 滑动产生随机面粉粒子
+        if (dist > 5 && Math.random() > 0.5) spawnParticle(pos.x, pos.y, '#fff');
+
+        // 形变反馈
+        dough.scaleX = 1 + (dx * 0.01);
+        dough.scaleY = 1 + (dy * 0.01);
+        // 限制形变范围
+        dough.scaleX = Math.max(0.8, Math.min(1.3, dough.scaleX));
+        dough.scaleY = Math.max(0.8, Math.min(1.3, dough.scaleY));
+
+        if (dough.progress >= dough.maxProgress) {
+            startStage(2); // 进入下一关
+        }
+    } else if (stage === 2) {
+        // 去边逻辑：手指滑过边框区域即可消除
+        toastEdges.forEach(edge => {
+            if (edge.active && pos.x > edge.x && pos.x < edge.x + edge.w && pos.y > edge.y && pos.y < edge.y + edge.h) {
+                edge.active = false;
+                // 产生切碎的粒子
+                for(let i=0; i<10; i++) spawnParticle(pos.x, pos.y, '#8B4513');
+                checkWin();
+            }
+        });
+    }
+    
+    lastX = pos.x; lastY = pos.y;
+}
+
+function handleUp() {
+    isDown = false;
+}
+
+canvas.addEventListener('mousedown', handleDown);
+canvas.addEventListener('mousemove', handleMove);
+window.addEventListener('mouseup', handleUp);
+
+canvas.addEventListener('touchstart', handleDown, {passive: false});
+canvas.addEventListener('touchmove', handleMove, {passive: false});
+window.addEventListener('touchend', handleUp);
+
+
+// --- 游戏流程 ---
+function startStage(s) {
+    stage = s;
+    if (s === 1) {
+        startUi.classList.add('hidden');
+        scoreText.innerText = "车间一：Q弹揉面";
+        hintText.innerText = "快速左右/上下摩擦面团！";
+        progContainer.style.display = 'block';
+        progFill.style.width = '0%';
+        dough.progress = 0;
+    } else if (s === 2) {
+        scoreText.innerText = "车间二：无边切割";
+        hintText.innerText = "划过四周的深色吐司边！";
+        progContainer.style.display = 'none';
+        initEdges();
+        // 升级特效
+        for(let i=0; i<30; i++) spawnParticle(w/2, h/2, '#FFD700');
+    }
+}
+
+function initEdges() {
+    const cx = w/2, cy = h/2, size = 100;
+    const thick = 30; // 吐司边的厚度和可触碰范围
+    toastEdges = [
+        { x: cx - size - thick/2, y: cy - size - thick/2, w: size*2 + thick, h: thick, active: true }, // 上
+        { x: cx + size - thick/2, y: cy - size + thick/2, w: thick, h: size*2 - thick, active: true }, // 右
+        { x: cx - size - thick/2, y: cy + size - thick/2, w: size*2 + thick, h: thick, active: true }, // 下
+        { x: cx - size - thick/2, y: cy - size + thick/2, w: thick, h: size*2 - thick, active: true }  // 左
+    ];
+}
+
+function checkWin() {
+    if (toastEdges.every(e => !e.active)) {
+        setTimeout(() => {
+            stage = 0;
+            endUi.classList.remove('hidden');
+        }, 500);
+    }
+}
+
+// 粒子特效系统
+function spawnParticle(x, y, color) {
+    particles.push({
+        x: x, y: y,
+        vx: (Math.random() - 0.5) * 10,
+        vy: (Math.random() - 0.5) * 10,
+        life: 1,
+        color: color,
+        size: Math.random() * 8 + 4
+    });
+}
+
+function drawParticles() {
+    for (let i = particles.length - 1; i >= 0; i--) {
+        let p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life -= 0.03;
+        if (p.life <= 0) { particles.splice(i, 1); continue; }
+        
+        ctx.fillStyle = p.color;
+        ctx.globalAlpha = p.life;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI*2);
+        ctx.fill();
+        ctx.globalAlpha = 1.0;
+    }
+}
+
+// --- 绘制可爱表情 ---
+function drawCuteFace(x, y, isHappy) {
+    ctx.fillStyle = '#333';
+    // 眼睛
+    ctx.beginPath(); ctx.arc(x - 25, y - 10, 6, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x + 25, y - 10, 6, 0, Math.PI*2); ctx.fill();
+    // 眼睛高光
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(x - 27, y - 12, 2, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x + 23, y - 12, 2, 0, Math.PI*2); ctx.fill();
+    
+    // 腮红
+    ctx.fillStyle = 'rgba(255, 105, 180, 0.4)';
+    ctx.beginPath(); ctx.ellipse(x - 35, y + 5, 8, 5, 0, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(x + 35, y + 5, 8, 5, 0, 0, Math.PI*2); ctx.fill();
+    
+    // 嘴巴
+    ctx.strokeStyle = '#333';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    if (isHappy) {
+        ctx.arc(x, y + 5, 12, 0.2, Math.PI - 0.2, false); // 开心笑
+    } else {
+        ctx.arc(x, y + 15, 10, Math.PI + 0.2, Math.PI*2 - 0.2, false); // 稍微委屈/用力
+    }
+    ctx.stroke();
+}
+
+// --- 主渲染循环 ---
+function loop() {
+    ctx.clearRect(0, 0, w, h);
+    
+    // 绘制装饰背景 (透明工厂元素)
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for(let i=0; i<w; i+=40) { ctx.moveTo(i, 0); ctx.lineTo(i, h); }
+    for(let j=0; j<h; j+=40) { ctx.moveTo(0, j); ctx.lineTo(w, j); }
+    ctx.stroke();
+
+    if (stage === 1) {
+        // --- 绘制面团 ---
+        const cx = w/2, cy = h/2;
+        
+        // 弹性恢复 (如果不滑动，面团逐渐恢复原状)
+        if (!isDown) {
+            dough.scaleX += (1 - dough.scaleX) * 0.1;
+            dough.scaleY += (1 - dough.scaleY) * 0.1;
+        }
+
+        // 面团随时间呼吸律动
+        let breath = Math.sin(frames * 0.05) * 5;
+        let currentRadius = dough.baseRadius + (dough.progress / dough.maxProgress) * 40 + breath;
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(dough.scaleX, dough.scaleY);
+        
+        // 画阴影
+        ctx.fillStyle = 'rgba(0,0,0,0.1)';
+        ctx.beginPath(); ctx.ellipse(0, currentRadius + 15, currentRadius*0.8, 15, 0, 0, Math.PI*2); ctx.fill();
+        
+        // 面团主体 (高级径向渐变)
+        let grad = ctx.createRadialGradient(-20, -20, currentRadius*0.2, 0, 0, currentRadius);
+        grad.addColorStop(0, '#FFFFFF');
+        grad.addColorStop(0.8, '#FFF8DC');
+        grad.addColorStop(1, '#F5DEB3');
+        
+        ctx.fillStyle = grad;
+        ctx.beginPath(); ctx.arc(0, 0, currentRadius, 0, Math.PI*2); ctx.fill();
+        
+        // 动态表情
+        drawCuteFace(0, 0, isDown);
+        
+        ctx.restore();
+    } 
+    else if (stage === 2) {
+        // --- 绘制吐司 ---
+        const cx = w/2, cy = h/2, size = 100;
+        
+        // 画阴影
+        ctx.fillStyle = 'rgba(0,0,0,0.1)';
+        ctx.beginPath(); ctx.ellipse(cx, cy + size + 20, size*0.9, 15, 0, 0, Math.PI*2); ctx.fill();
+
+        // 柔软内芯
+        ctx.fillStyle = '#FFF8DC';
+        ctx.beginPath(); ctx.roundRect(cx - size, cy - size, size*2, size*2, 20); ctx.fill();
+        
+        // 吐司脸
+        let isAllCut = toastEdges.every(e => !e.active);
+        drawCuteFace(cx, cy, isAllCut); // 如果全切完就开心笑
+
+        // 画吐司边
+        ctx.fillStyle = '#C08040'; // 烤熟的边框颜色
+        toastEdges.forEach((edge, index) => {
+            if (edge.active) {
+                // 增加圆角让边框看起来不那么死板
+                ctx.beginPath();
+                if (index === 0) ctx.roundRect(edge.x, edge.y, edge.w, edge.h, [20, 20, 0, 0]); // 上
+                else if (index === 1) ctx.roundRect(edge.x, edge.y, edge.w, edge.h, [0, 20, 20, 0]); // 右
+                else if (index === 2) ctx.roundRect(edge.x, edge.y, edge.w, edge.h, [0, 0, 20, 20]); // 下
+                else ctx.roundRect(edge.x, edge.y, edge.w, edge.h, [20, 0, 0, 20]); // 左
+                ctx.fill();
+            }
+        });
+    }
+
+    drawParticles();
+
+    frames++;
+    requestAnimationFrame(loop);
+}
+
+// polyfill 兼容老版本浏览器的 roundRect
+if (!CanvasRenderingContext2D.prototype.roundRect) {
+    CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, radii) {
+        let r = Array.isArray(radii) ? radii : [radii, radii, radii, radii];
+        this.beginPath();
+        this.moveTo(x + r[0], y);
+        this.lineTo(x + w - r[1], y);
+        this.arcTo(x + w, y, x + w, y + r[1], r[1]);
+        this.lineTo(x + w, y + h - r[2]);
+        this.arcTo(x + w, y + h, x + w - r[2], y + h, r[2]);
+        this.lineTo(x + r[3], y + h);
+        this.arcTo(x, y + h, x, y + h - r[3], r[3]);
+        this.lineTo(x, y + r[0]);
+        this.arcTo(x, y, x + r[0], y, r[0]);
+        this.closePath();
+        return this;
+    }
+}
+
+// 启动引擎
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
